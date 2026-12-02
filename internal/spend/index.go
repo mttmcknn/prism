@@ -515,5 +515,7 @@ func (s Store) RecordSessionCost(sessionID string, costUSD float64) error {
 	if err := os.MkdirAll(s.liveDir(), 0o755); err != nil {
 		return err
 	}
-	return fsutil.SecureWriteFile(path, []byte(value+"\n"), 0o644)
+	// A plain write keeps the status line fast. A reader that sees a partly written number gets
+	// a smaller cost, and the index keeps the largest cost it has read.
+	return os.WriteFile(path, []byte(value+"\n"), 0o644)
 }

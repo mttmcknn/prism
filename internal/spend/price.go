@@ -2,6 +2,7 @@ package spend
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -79,7 +80,7 @@ func FindPrice(model string, prices map[string]*Price) *Price {
 	// "claude-haiku-4-5" and "claude-haiku-4-5-20251001" are the same model.
 	best := ""
 	for key := range prices {
-		if (strings.HasPrefix(name, key+"-") || strings.HasPrefix(key, name+"-")) && len(key) > len(best) {
+		if (isDated(key, name) || isDated(name, key)) && key > best {
 			best = key
 		}
 	}
@@ -87,6 +88,13 @@ func FindPrice(model string, prices map[string]*Price) *Price {
 		return nil
 	}
 	return prices[best]
+}
+
+var dateSuffix = regexp.MustCompile(`^-[0-9]{8}$`)
+
+// isDated reports whether dated is model followed by a date, such as "-20251001".
+func isDated(dated, model string) bool {
+	return strings.HasPrefix(dated, model) && dateSuffix.MatchString(dated[len(model):])
 }
 
 // UsageVector returns the cost and token counts of one response.

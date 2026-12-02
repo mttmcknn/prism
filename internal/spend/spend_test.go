@@ -192,6 +192,9 @@ func TestFindPrice(t *testing.T) {
 		{"claude-opus-4-6", "claude-opus-4-6"},
 		{"anthropic/claude-opus-4.6", "claude-opus-4-6"},
 		{"claude-haiku-4-5", "claude-haiku-4-5-20251001"},
+		{"claude-opus-4-6-20260101", "claude-opus-4-6"},
+		{"claude-haiku-4", ""},
+		{"claude-opus-4-6-1", ""},
 		{"claude-sonnet-9", ""},
 		{"deepseek/deepseek-v4", ""},
 	}
@@ -269,19 +272,31 @@ func TestUpdate_ForkCopyIndexedBeforeParentCountsOnce(t *testing.T) {
 	assertNear(t, "cost", f.todayVec(opus)[Cost], 4)
 }
 
-// Two forks can share a response where one fork kept only an early line of it. The read order
-// of the files must not decide which output count is counted.
-func TestUpdate_PartialForkCopyReadFirstCountsFullOutput(t *testing.T) {
-	f := newFixture(t)
-	partial := f.assistant(line{id: "m1", usage: `{"cache_read_input_tokens": 100000, "output_tokens": 2}`})
-	full := f.assistant(line{id: "m1", usage: `{"cache_read_input_tokens": 100000, "output_tokens": 2420}`})
-	f.appendTo("-proj/s1/subagents/agent-a.jsonl", partial)
-	f.appendTo("-proj/s1/subagents/agent-b.jsonl", partial+full)
-	vec := f.todayVec(opus)
-	if vec[Output] != 2420 || vec[CacheRead] != 100000 || vec[Calls] != 1 {
-		t.Errorf("output, cache read, calls = %v, %v, %v, want 2420, 100000, 1", vec[Output], vec[CacheRead], vec[Calls])
+// Two forks can share a response where one fork kept only an early line of it. The order in
+// which the files are read must not decide which output count is counted.
+func TestUpdate_ForkCopiesOfOneResponseCountTheLargestOutput(t *testing.T) {
+	tests := []struct {
+		name          string
+		first, second string // the output counts in agent-a, then in agent-b
+	}{
+		{"partial copy read first", "2", "2420"},
+		{"full copy read first", "2420", "2"},
 	}
-	assertNear(t, "cost", vec[Cost], (100000*0.2+2420*20)/1e6)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.appendTo("-proj/s1/subagents/agent-a.jsonl",
+				f.assistant(line{id: "m1", usage: `{"cache_read_input_tokens": 100000, "output_tokens": ` + tt.first + `}`}))
+			f.update()
+			f.appendTo("-proj/s1/subagents/agent-b.jsonl",
+				f.assistant(line{id: "m1", usage: `{"cache_read_input_tokens": 100000, "output_tokens": ` + tt.second + `}`}))
+			vec := f.todayVec(opus)
+			if vec[Output] != 2420 || vec[CacheRead] != 100000 || vec[Calls] != 1 {
+				t.Errorf("output, cache read, calls = %v, %v, %v, want 2420, 100000, 1", vec[Output], vec[CacheRead], vec[Calls])
+			}
+			assertNear(t, "cost", vec[Cost], (100000*0.2+2420*20)/1e6)
+		})
+	}
 }
 
 func TestUpdate_SameResponseInTwoSessionsCountsInEach(t *testing.T) {
@@ -563,6 +578,26 @@ func TestRecordedCost_ClaudeJSONCountsClaudeModelsOnly(t *testing.T) {
 		"lastSessionId": "s1", "lastCost": 112, "lastModelUsage": {
 			"claude-opus-4-6": {"costUSD": 11}, "claude-haiku-4-6": {"costUSD": 1}, "deepseek/deepseek-v4": {"costUSD": 100}}}}}`)
 	assertNear(t, "lifetime", Summarize(f.update(), f.now).Lifetime, 12)
+}
+
+func TestRecordedCost_UsesTheLargerOfTheLiveAndClaudeJSONReports(t *testing.T) {
+	tests := []struct {
+		name             string
+		live, claudeJSON float64
+	}{
+		{"live report larger", 11, 9},
+		{"~/.claude.json report larger", 9, 11},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.writeTwoDays()
+			f.recordLive("s1", tt.live)
+			f.writeClaudeJSON(fmt.Sprintf(`{"additionalModelCostsCache": %s, "projects": {"/p": {
+				"lastSessionId": "s1", "lastModelUsage": {"claude-opus-4-6": {"costUSD": %v}}}}}`, testPrices, tt.claudeJSON))
+			assertNear(t, "lifetime", Summarize(f.update(), f.now).Lifetime, 11)
+		})
+	}
 }
 
 func TestRecordedCost_SurvivesLiveFileRemovalAndArchiving(t *testing.T) {
