@@ -44,6 +44,7 @@ func NewRegistry() *Registry {
 	r.registerWithCache(&BatteryPlugin{})
 	r.registerWithCache(&StackPlugin{})
 	r.registerWithCache(&PeakHoursPlugin{})
+	r.registerWithCache(&SpendPlugin{})
 
 	return r
 }

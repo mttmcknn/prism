@@ -226,6 +226,7 @@ Shows **actionable** usage - percentage of capacity before autocompact triggers:
 | `android_devices` | Connected Android devices | `⬡ Pixel 6 (14)` |
 | `agent_task_queue` | Build queue status | `tq: ▸ gradlew:build ⧗ 2` |
 | `spotify` | Now playing track | `♫ Artist - Track` |
+| `spend` | Claude Code spend today, this month, all time | `today $12.40 Mar $412 all $2,315` |
 | `update` | Auto-update + indicator | `⬆` (yellow when update available) |
 | `usage` | Auto-detect: cost or plan limits | `$1.23 ⌁78% ~$4.50/h` or `3h:78%` |
 | `usage_text` | Max/Pro limits (text only) | `3h:78% 5d:40%` |
