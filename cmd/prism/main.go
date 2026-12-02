@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"github.com/himattm/prism/internal/hooks"
 	"github.com/himattm/prism/internal/plugin"
 	"github.com/himattm/prism/internal/plugins"
+	"github.com/himattm/prism/internal/spend"
 	"github.com/himattm/prism/internal/statusline"
 	"github.com/himattm/prism/internal/update"
 	"github.com/himattm/prism/internal/version"
@@ -62,6 +65,9 @@ func main() {
 	case "refract":
 		handleRefract()
 
+	case "spend":
+		handleSpend(os.Args[2:])
+
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n", os.Args[1])
 		fmt.Fprintln(os.Stderr, "Run 'prism help' for usage")
@@ -98,6 +104,8 @@ Usage:
   prism check-update          Check for Prism updates (no install)
   prism version               Show version
   prism refract               Show available colors with prism animation
+  prism spend                 Show Claude Code spend: today, month, all time, by day,
+                              by model and top sessions (--days N, --json, --rebuild)
   prism help                  Show this help
 
 Plugin commands:
@@ -112,6 +120,36 @@ Config precedence (highest to lowest):
   2. .claude/prism.json          Repo config (commit for your team)
   3. ~/.claude/prism-config.json Global defaults
 `, version.Version)
+}
+
+func handleSpend(args []string) {
+	fs := flag.NewFlagSet("spend", flag.ExitOnError)
+	days := fs.Int("days", 7, "days in the daily table")
+	asJSON := fs.Bool("json", false, "print JSON")
+	rebuild := fs.Bool("rebuild", false, "read all transcripts again (keeps the cost of deleted transcripts)")
+	updateOnly := fs.Bool("update", false, "update the index and totals only; exit at once if another update runs")
+	fs.Parse(args)
+
+	store, err := spend.DefaultStore()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	if *updateOnly {
+		if _, err := store.Update(false, false, time.Now()); err != nil && !errors.Is(err, spend.ErrLocked) {
+			os.Exit(1)
+		}
+		return
+	}
+	index, err := store.Update(true, *rebuild, time.Now())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
+	if err := store.Report(os.Stdout, index, max(1, *days), *asJSON, time.Now()); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 }
 
 func handlePluginCommand(args []string) {

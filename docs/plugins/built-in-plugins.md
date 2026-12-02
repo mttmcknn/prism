@@ -1,6 +1,6 @@
 # Built-in Plugins
 
-Prism ships with 14 native plugins written in Go. Each plugin integrates directly into the status line, with automatic caching and color-coded output.
+Prism ships with 15 native plugins written in Go. Each plugin integrates directly into the status line, with automatic caching and color-coded output.
 
 ## Overview
 
@@ -19,6 +19,7 @@ Prism ships with 14 native plugins written in Go. Each plugin integrates directl
 | `memory` | Memory usage sparkline | None |
 | `battery` | Battery level sparkline | Laptop with battery |
 | `stack` | Auto-detected tech stack | None |
+| `spend` | Claude Code spend today, this month and all time | None |
 | `update` | Update available indicator | None |
 
 ---
@@ -578,6 +579,44 @@ Technologies are colored individually and separated by a dimmed `/`. Detection i
 | `hide` | array | `[]` | Technology names to exclude from output |
 
 **Cache:** 30-second TTL. Invalidated on session start (via the `session-start` hook) to ensure fresh detection when switching projects.
+
+---
+
+## spend
+
+Shows your Claude Code spend for today, this month and all time. The plugin computes it from the session transcripts in `~/.claude/projects`, at API list prices.
+
+**Example output:**
+
+```
+today $12.40 Mar $412 all $2,315
+```
+
+To also show the cost of the current session, add `usage` (or `cost`) to the same line.
+
+How the plugin counts:
+
+- It uses the price table that Claude Code caches in `~/.claude.json` (`additionalModelCostsCache`). A model with no price in the table counts as $0.
+- Each API response counts once. This includes the copies of responses in forked subagent transcripts.
+- Transcripts do not log some calls that Claude Code bills, such as compaction. For each session that shows this section, the plugin records the session cost that Claude Code reports, and scales the session's transcript cost up to it. A report above 1.5 times the transcript cost is ignored.
+- Models from other providers (for example through OpenRouter) are not in the totals. Claude Code prices them at a Claude rate, so the plugin does not record their session cost.
+- All time starts at the oldest transcript on disk. Claude Code deletes transcripts after 30 days by default (`cleanupPeriodDays`). The plugin keeps the cost of a transcript after Claude Code deletes it.
+- After midnight, the plugin hides `today` until the next update. After a month change, it also hides the month.
+
+The status line never waits for the transcripts. When the totals are more than 20 seconds old, the plugin starts `prism spend --update` in the background. The first update reads all transcripts and can take several seconds. Until it finishes, the section is empty.
+
+**Command:**
+
+```bash
+prism spend             # totals, last 7 days, today by model, today's top sessions
+prism spend --days 30   # a longer daily table
+prism spend --json      # the same data as JSON
+prism spend --rebuild   # read all transcripts again; keeps the cost of deleted transcripts
+```
+
+**Configuration:** No config options.
+
+**State:** `~/.claude/prism-spend/`: the index (`index.json`), the totals (`totals.json`) and the session costs that Claude Code reports (`live/`).
 
 ---
 
